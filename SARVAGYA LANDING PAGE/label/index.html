@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sistem Label & Converter Packing List</title>
+
+    <!-- External Libraries & Dependencies -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body class="bg-slate-100 text-slate-800 min-h-screen flex flex-col">
+
+    <!-- NAVIGATION / HEADER UTAMA -->
+    <header class="bg-slate-900 text-white shadow-md sticky top-0 z-50">
+        <div class="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="flex flex-col sm:flex-row items-center justify-between py-3 gap-3">
+                <div class="flex items-center space-x-3">
+                    <div class="p-2 bg-blue-600 rounded-lg shadow flex items-center justify-center shrink-0">
+                        <i data-lucide="layers" class="w-6 h-6 text-white"></i>
+                    </div>
+                    <div>
+                        <h1 class="text-lg font-bold tracking-tight leading-none text-white">Label Pendelton Beta Tes</h1>
+                                           </div>
+                </div>
+
+                <!-- Navigation Tabs -->
+                <nav class="flex bg-slate-800 p-1 rounded-xl gap-1">
+                    <button id="navBtnConverter" onclick="switchMainTab('converter')" class="flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold transition-all bg-blue-600 text-white shadow-sm">
+                        <i data-lucide="file-spreadsheet" class="w-4 h-4"></i>
+                        <span>1. Packing List Converter</span>
+                    </button>
+                    <button id="navBtnGenerator" onclick="switchMainTab('generator')" class="flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold transition-all text-slate-300 hover:text-white hover:bg-slate-700/50">
+                        <i data-lucide="qr-code" class="w-4 h-4"></i>
+                        <span>2. Generator Label</span>
+                    </button>
+                </nav>
+            </div>
+        </div>
+    </header>
+
+    <!-- CONTENT WRAPPER -->
+    <main class="flex-1 max-w-[1600px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
+
+        <!-- ========================================== -->
+        <!-- MODUL 1: PACKING LIST CONVERTER           -->
+        <!-- ========================================== -->
+        <section id="converterModule" class="space-y-6">
+            <!-- File Upload Dropzone -->
+            <div id="dropZone" class="bg-white border-2 border-dashed border-slate-300 hover:border-blue-500 rounded-2xl p-8 text-center transition-all cursor-pointer shadow-sm relative group">
+                <input type="file" id="fileInput" accept=".xlsx, .xls" multiple class="hidden" />
+                <div class="max-w-md mx-auto space-y-3 pointer-events-none">
+                    <div class="w-14 h-14 bg-blue-50 text-blue-600 rounded-2xl mx-auto flex items-center justify-center group-hover:scale-110 transition-transform">
+                        <i data-lucide="upload-cloud" class="w-8 h-8"></i>
+                    </div>
+                    <div>
+                        <p class="text-sm font-semibold text-slate-800">Klik atau Drag & Drop Packing List</p>
+                        <p class="text-xs text-slate-500 mt-1">Upload Packing list 1 Atau Lebih</p>
+                    </div>
+                    <div id="fileCountBadge" class="inline-flex items-center gap-1.5 px-3 py-1 bg-slate-100 text-slate-700 rounded-lg text-xs font-medium">
+                        <i data-lucide="files" class="w-3.5 h-3.5"></i>
+                        <span id="fileNameDisplay">Belum ada file diunggah</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- List Uploaded Files Indicator -->
+            <div id="uploadedFilesContainer" class="hidden bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm space-y-2">
+                <div class="flex items-center justify-between border-b border-slate-100 pb-2">
+                    <span class="text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center gap-2">
+                        <i data-lucide="file-check" class="w-4 h-4 text-emerald-600"></i> Daftar PO (<span id="totalFilesText">0</span> PO)
+                    </span>
+                    <button id="btnClearFiles" class="text-xs text-rose-600 hover:text-rose-700 font-semibold flex items-center gap-1">
+                        <i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Reset File
+                    </button>
+                </div>
+                <div id="filesList" class="flex flex-wrap gap-2 pt-1 max-h-36 overflow-y-auto"></div>
+            </div>
+
+            <!-- Status & Progress Message -->
+            <div id="statusArea" class="hidden"></div>
+
+            <!-- Dashboard Results -->
+            <div id="resultSection" class="hidden space-y-6">
+                <!-- KPI Cards -->
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                    <div class="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm flex items-center gap-4">
+                        <div class="p-3 bg-blue-50 text-blue-600 rounded-xl">
+                            <i data-lucide="box" class="w-6 h-6"></i>
+                        </div>
+                        <div>
+                            <p class="text-xs text-slate-500 font-medium">Total Karton</p>
+                            <p id="kpiTotalCartons" class="text-xl font-bold text-slate-900">0</p>
+                        </div>
+                    </div>
+
+                    <div class="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm flex items-center gap-4">
+                        <div class="p-3 bg-emerald-50 text-emerald-600 rounded-xl">
+                            <i data-lucide="layers" class="w-6 h-6"></i>
+                        </div>
+                        <div>
+                            <p class="text-xs text-slate-500 font-medium">Total Qty Pcs</p>
+                            <p id="kpiTotalQty" class="text-xl font-bold text-slate-900">0</p>
+                        </div>
+                    </div>
+
+                    <div class="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm flex items-center gap-4">
+                        <div class="p-3 bg-amber-50 text-amber-600 rounded-xl">
+                            <i data-lucide="shuffle" class="w-6 h-6"></i>
+                        </div>
+                        <div>
+                            <p class="text-xs text-slate-500 font-medium">Total Karton Mixed</p>
+                            <p id="kpiMixedCartons" class="text-xl font-bold text-slate-900">0</p>
+                        </div>
+                    </div>
+
+                    <div class="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm flex items-center gap-4">
+                        <div class="p-3 bg-indigo-50 text-indigo-600 rounded-xl">
+                            <i data-lucide="file-spreadsheet" class="w-6 h-6"></i>
+                        </div>
+                        <div>
+                            <p class="text-xs text-slate-500 font-medium">Total PO</p>
+                            <p id="kpiTotalSheets" class="text-xl font-bold text-slate-900">0</p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Preview Toolbar & Action -->
+                <div class="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
+                    <div class="p-4 border-b border-slate-200 bg-slate-50/60 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                        <!-- Tab List Sheet Output -->
+                        <div class="flex items-center gap-2 overflow-x-auto pb-1 md:pb-0 max-w-full">
+                            <span class="text-xs font-bold text-slate-500 shrink-0">Sheet Output:</span>
+                            <div id="outputSheetTabsContainer" class="flex items-center gap-1.5 shrink-0"></div>
+                        </div>
+
+                        <!-- Action Buttons -->
+                        <div class="flex items-center gap-2 shrink-0 flex-wrap">
+                            <button id="btnExportToGenerator" onclick="exportCurrentSheetToGenerator()" class="inline-flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white px-4 py-2.5 rounded-xl font-bold text-xs shadow-md shadow-blue-600/20 transition-all cursor-pointer">
+                                <i data-lucide="send" class="w-4 h-4"></i>
+                                <span>Generator Label</span>
+                            </button>
+
+                            <button id="btnDownload" class="inline-flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white px-4 py-2.5 rounded-xl font-bold text-xs shadow-md shadow-emerald-600/20 transition-all cursor-pointer">
+                                <i data-lucide="download" class="w-4 h-4"></i>
+                                <span>Download DL_.xlsx</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Preview Table -->
+                    <div class="overflow-x-auto max-h-[450px]">
+                        <table class="w-full text-left border-collapse">
+                            <thead class="sticky top-0 bg-slate-100 z-10">
+                                <tr class="border-b border-slate-200 text-[11px] font-bold text-slate-600 uppercase tracking-wider">
+                                    <th class="py-3 px-4">CARTON</th>
+                                    <th class="py-3 px-4">OF CARTON</th>
+                                    <th class="py-3 px-4">PO</th>
+                                    <th class="py-3 px-4">STYLE</th>
+                                    <th class="py-3 px-4">COLOR CODE</th>
+                                    <th class="py-3 px-4">SIZE</th>
+                                    <th class="py-3 px-4 text-right">QTY</th>
+                                    <th class="py-3 px-4 text-center">PRINT DATE</th>
+                                </tr>
+                            </thead>
+                            <tbody id="tableBody" class="divide-y divide-slate-200 text-xs text-slate-700"></tbody>
+                        </table>
+                    </div>
+
+                    <!-- Footer Table Stats -->
+                    <div class="p-3 bg-slate-50 border-t border-slate-200 text-xs text-slate-500 flex justify-between items-center">
+                        <span id="tableRowsCount">Menampilkan 0 baris</span>
+                        <span class="text-slate-500 font-medium">Output: <b>DL_.xlsx</b></span>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ========================================== -->
+        <!-- MODUL 2: GENERATOR LABEL PENGIRIMAN        -->
+        <!-- ========================================== -->
+        <section id="generatorModule" class="hidden label-generator-font">
+            <div class="mb-4">
+                <h2 class="text-xl font-bold text-slate-900">Generator Label</h2>
+                
+            </div>
+
+            <!-- INTEGRATION BANNER / SELECTOR -->
+            <div class="mb-4 p-3 bg-blue-50/80 border border-blue-200 rounded-xl flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3 shadow-sm">
+                <div class="flex items-center gap-3 min-w-0">
+                    <div class="p-2 bg-blue-600 text-white rounded-lg shrink-0">
+                        <i data-lucide="file-input" class="w-5 h-5"></i>
+                    </div>
+                    <div class="min-w-0">
+                        <p class="text-xs font-bold text-blue-950 uppercase tracking-wider">Data Converter</p>
+                    </div>
+                </div>
+
+                <div class="flex items-center gap-2 shrink-0">
+                    <select id="selectConverterSheet" class="h-10 w-full md:w-[340px] text-xs bg-white border border-blue-300 rounded-lg px-3 font-medium focus:ring-2 focus:ring-blue-500 outline-none text-slate-800">
+                        <option value="">-- Belum Ada Data Converter --</option>
+                    </select>
+                    <button onclick="pullDataFromConverter()" class="lbl-btn lbl-btn-primary shrink-0 inline-flex items-center justify-center gap-1.5 h-10 px-4 text-xs shadow-sm whitespace-nowrap" style="width:auto;">
+                        <i data-lucide="download-cloud" class="w-4 h-4"></i>
+                        <span>Tarik Data</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- BAR DATA PENGIRIM, PENERIMA & TANGGAL (klik untuk edit) -->
+            <div class="addr-bar mb-4">
+                <div class="addr-box" onclick="openAddrModal('fromAddr')" title="Klik untuk edit data pengirim">
+                    <div class="addr-cap">Pengirim (FROM) · klik untuk edit</div>
+                    <div class="addr-val" id="sumFrom"></div>
+                </div>
+                <div class="addr-box" onclick="openAddrModal('toAddr')" title="Klik untuk edit data penerima">
+                    <div class="addr-cap">Penerima (TO) · klik untuk edit</div>
+                    <div class="addr-val" id="sumTo"></div>
+                </div>
+                <div class="addr-box" onclick="openAddrModal('printDate')" title="Klik untuk edit tanggal cetak" style="min-width:110px;">
+                    <div class="addr-cap">Print Date</div>
+                    <div class="addr-val" id="sumDate" style="font-weight:700;"></div>
+                </div>
+                <button class="lbl-btn lbl-btn-primary" style="width:auto; padding:0 16px;" onclick="openAddrModal('fromAddr')">✏️ Edit Address</button>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+
+                <!-- KOLOM 1: PREVIEW LABEL (lebih besar) -->
+                <div class="lg:col-span-5 lg:sticky lg:top-20">
+                    <div class="flex justify-between items-center mb-2 gap-2 flex-wrap">
+                        <span class="text-xs font-bold text-slate-700" id="countLabel">0 Label dibuat</span>
+                        <label class="text-xs flex items-center gap-1.5 cursor-pointer select-none">
+                            <input type="checkbox" id="borderToggle" onchange="toggleBorder()"> Garis Tepi
+                        </label>
+                        <div class="zoom-ctl" title="Perbesar / perkecil preview">
+                            <button onclick="changePreviewZoom(-0.1)">−</button>
+                            <span class="zoom-pct" id="zoomPct">80%</span>
+                            <button onclick="changePreviewZoom(0.1)">+</button>
+                            <button onclick="fitPreviewZoom(true)" style="width:auto; padding:0 7px; font-size:11px;">Pas</button>
+                        </div>
+                        <div class="flex gap-1.5">
+                            <button class="lbl-btn lbl-btn-secondary" onclick="printLabels()">🖨️ Cetak</button>
+                            <button class="lbl-btn lbl-btn-success" onclick="openSavePdfModal()">💾 Simpan PDF</button>
+                        </div>
+                    </div>
+                    <div class="lbl-preview-wrap" id="previewWrap"><div id="preview"></div></div>
+                </div>
+
+                <!-- KOLOM 2: TABEL DETAIL CARTON (lebar, tanpa geser) -->
+                <div class="lg:col-span-7 lbl-card shadow-sm" id="carton-card">
+                    <div class="flex justify-between items-center mb-2 gap-2">
+                        <h2 class="m-0">Detail per Carton</h2>
+                    </div>
+                    <p class="text-[11px] text-slate-500 mb-3">
+                        Edit Label
+                    </p>
+
+                    <div class="carton-table-wrap">
+                        <table class="carton-table">
+                            <thead>
+                                <tr>
+                                    <th style="width:38px; text-align:center;">No</th>
+                                    <th style="width:100px;">PO</th>
+                                    <th style="width:110px;">Style</th>
+                                    <th style="width:84px;">Kode Color</th>
+                                    <th style="width:56px; text-align:center;">Mixed</th>
+                                    <th>Size</th>
+                                    <th style="width:80px;">QTY</th>
+                                </tr>
+                            </thead>
+                            <tbody id="cartonTableBody"></tbody>
+                        </table>
+                    </div>
+                </div>
+
+            </div>
+        </section>
+
+    </main>
+
+    <!-- MODAL EDIT DATA PENGIRIM & PENERIMA -->
+    <div class="modal-overlay" id="addrModal" onclick="if(event.target===this) closeAddrModal()">
+        <div class="modal-card wide">
+            <h3 class="font-bold text-base mb-3">✏️ Edit Data Pengirim &amp; Penerima</h3>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div class="lbl-field">
+                    <label>Data Pengirim (FROM)</label>
+                    <textarea id="fromAddr" rows="6" oninput="generateLabels()">CFL DISTRIBUTION INC.
+17777 CENTER COURT DR SUITE 600
+CERRITOS, CA 90703
+UNITED STATES</textarea>
+                </div>
+                <div class="lbl-field">
+                    <label>Data Penerima (TO)</label>
+                    <textarea id="toAddr" rows="6" oninput="generateLabels()">Bellevue Distribution Center
+1100 Ft Crook Rd. North
+Bellevue NE 68005</textarea>
+                    <small style="font-size:10.5px; color:#666;">Baris pertama = nama penerima, baris berikutnya = alamat.</small>
+                </div>
+            </div>
+            <div class="lbl-field" style="max-width:220px;">
+                <label>Print Date</label>
+                <input id="printDate" type="date" onchange="generateLabels()">
+            </div>
+            <div class="flex justify-end gap-2 mt-2">
+                <button class="lbl-btn lbl-btn-primary" style="width:auto; padding:9px 22px;" onclick="closeAddrModal()">✔ Selesai</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL OPSI SIMPAN PDF -->
+    <div class="modal-overlay" id="pdfModal">
+        <div class="modal-card">
+            <h3 class="font-bold text-base mb-3">Simpan PDF Otomatis</h3>
+            <div class="space-y-2.5 text-xs mb-4">
+                <label class="flex items-center gap-2 cursor-pointer">
+                    <input type="radio" name="pdfSaveRange" value="all" checked onchange="togglePdfCustomInput()">
+                    Simpan Semua Label (<span id="modalTotalPdfCount">0</span> Label)
+                </label>
+                <label class="flex items-center gap-2 cursor-pointer">
+                    <input type="radio" name="pdfSaveRange" value="custom" onchange="togglePdfCustomInput()">
+                    Simpan Label Tertentu
+                </label>
+                <div id="pdfCustomBox" style="display:none;" class="pl-6 pt-1">
+                    <input id="pdfRangeInput" type="text" placeholder="Contoh: 1-3 atau 1,4,5" class="w-full p-1.5 border border-slate-300 rounded text-xs">
+                    <small class="text-slate-500 text-[10px] block mt-1">Gunakan koma (1,3,5) atau tanda hubung (1-3).</small>
+                </div>
+            </div>
+            <div class="flex justify-end gap-2">
+                <button class="lbl-btn lbl-btn-secondary" onclick="closeSavePdfModal()">Batal</button>
+                <button class="lbl-btn lbl-btn-success" id="btnDownloadPdf" onclick="downloadPdfFile()">📥 Download PDF</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- FOOTER -->
+    <footer class="bg-white border-t border-slate-200 mt-auto py-3">
+        <div class="max-w-7xl mx-auto px-4 text-center text-xs text-slate-500">
+            &copy; 2026 Sarvagya Label Converter. All rights reserved.
+        </div>
+    </footer>
+
+    <!-- JAVASCRIPT LOGIC -->
+    <script src="script.js"></script>
+<script src="../tema.js"></script>
+</body>
+</html>

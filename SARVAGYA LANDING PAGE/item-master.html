@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="id"><head><meta charset="utf-8"><title>Pengisi Item Master</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>body{font:14px Arial;max-width:760px;margin:20px auto;padding:0 12px}table{border-collapse:collapse;width:100%}td,th{border:1px solid #999;padding:4px;text-align:center}button{padding:8px 14px;margin:8px 8px 8px 0}textarea{width:100%;height:110px}#drop{display:block;border:2px dashed #888;border-radius:8px;padding:24px;text-align:center;cursor:pointer}#drop.aktif{border-color:#06c;background:#eef5ff}</style></head><body>
+<h2>Pengisi Item Master TradeLinkOne</h2>
+<p>Kolom Excel: <b>Style, Color, Size, Item Desc (boleh kosong), Net Weight, Net Net Weight, UOM (kosong = KG)</b></p>
+<label id="drop">Tarik &amp; lepas file Excel di sini, atau pilih file<br><br><input type="file" id="file" accept=".xlsx,.xls,.csv"></label>
+<button id="salin" disabled>Salin Script</button>
+<p id="status"></p>
+<ol><li>Upload Excel (script otomatis tersalin).</li><li>Di TradeLinkOne buka popup Item Master, tekan F12, tab Console.</li><li>Tempel (Ctrl+V), Enter. Untuk berhenti ketik <code>stopIsi=true</code></li></ol>
+<textarea id="out" readonly></textarea>
+<table id="tbl"></table>
+<script>
+function jalankan(DATA) {
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const norm = s => (s || '').trim().toUpperCase();
+  const kunci = (...v) => v.map(norm).join(' | ');
+
+  // ambil ulang setiap kali, karena iframe Item Master dimuat ulang setelah Add
+  // cari tabel Item Master di semua lapisan iframe
+  function cariDok(d) {
+    if (d.getElementById('gvItemMaster')) return d;
+    for (const fr of d.querySelectorAll('iframe')) {
+      try { const x = fr.contentDocument && cariDok(fr.contentDocument); if (x) return x; } catch {}
+    }
+    return null;
+  }
+  function buka() {
+    const d = cariDok(document);
+    if (!d || d.readyState !== 'complete') return null;
+    const tabel = d.getElementById('gvItemMaster');
+    const el = n => tabel.querySelector('[id$="_' + n + '"]');
+    const f = { d, tabel, add: el('btnAdd'), uom: el('ddlUOM'),
+      input: ['txtStyle', 'txtColor', 'txtSize', 'txtItem_Desc', 'txtNet_Wgt', 'txtNet_Net_Wgt'].map(el) };
+    return f.add && f.uom && f.input.every(Boolean) ? f : null;
+  }
+  // baris data (tanpa judul dan baris input)
+  const baris = f => [...f.tabel.rows].slice(1)
+    .filter(x => x.cells.length >= 7 && !x.querySelector('input[type=text]'))
+    .map(x => [0, 1, 2].map(i => x.cells[i].textContent));
+  const notifDuplikat = d => {
+    const w = d.createTreeWalker(d.body, 4);
+    for (let n = w.nextNode(); n; n = w.nextNode())
+      if (/d[eu]plicate item code/i.test(n.nodeValue) && n.parentElement.tagName !== 'SCRIPT' &&
+          n.parentElement.getClientRects().length) return true;
+    return false;
+  };
+  function isi(el, v) {
+    el.value = v;
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+
+  if (window.sedangIsi) return alert('Script masih berjalan.');
+  const awal = buka();
+  if (!awal) return alert('Item Master tidak ditemukan. Buka popup-nya dulu, dan pastikan Console memakai konteks "top".');
+  window.sedangIsi = true;
+  window.stopIsi = false;
+
+  (async () => {
+    let ok = 0, gagal = ''; const lewat = [];
+    // dicatat sebelum input dimulai, agar size lain yang baru diinput tidak ikut terlewat
+    const lama = new Set(baris(awal).map(x => kunci(x[0], x[1])));
+    const sudahDiTabel = new Set(DATA.filter(x => lama.has(kunci(x[0], x[1]))).map(x => kunci(x[0], x[1])));
+    try {
+      for (const [style, color, size, desc, gross, net, uom] of DATA) {
+        if (window.stopIsi) break;
+        if (sudahDiTabel.has(kunci(style, color))) continue;
+        const nama = kunci(style, color, size);
+        const f = buka();
+        if (!f) { gagal = 'Item Master tidak ditemukan.'; break; }
+        [style, color, size, desc, gross, net].forEach((v, i) => isi(f.input[i], v));
+        const pilih = [...f.uom.options].find(o => norm(o.text) === uom);
+        if (!pilih) { gagal = 'Pilihan UOM ' + uom + ' tidak ada.'; break; }
+        isi(f.uom, pilih.value);
+        f.add.click();
+
+        // tunggu sampai halaman selesai memuat ulang (tombol Add diganti baru), maks 30 detik
+        let g = null;
+        for (let i = 0; i < 120 && !g; i++) {
+          await sleep(250);
+          const x = buka();
+          if (x && x.add !== f.add) g = x;
+        }
+        if (!g) { gagal = 'Tidak ada respons setelah Add: ' + nama; break; }
+        if (notifDuplikat(g.d)) lewat.push(nama);
+        else if (baris(g).some(x => kunci(...x) === nama)) { ok++; console.log('OK:', nama); }
+        else { gagal = 'Belum muncul di tabel: ' + nama; break; }
+        await sleep(300);
+      }
+    } catch (e) { gagal = e.message; }
+    window.sedangIsi = false;
+    alert((gagal ? 'BERHENTI. ' + gagal + '\n' : window.stopIsi ? 'Dihentikan. ' : 'Selesai. ') + 'Berhasil ' + ok + ' baris.' +
+      (sudahDiTabel.size ? '\n\nStyle | Color sudah ada di tabel (tidak diinput):\n' + [...sudahDiTabel].join('\n') : '') +
+      (lewat.length ? '\n\nDitolak karena duplikat:\n' + lewat.join('\n') : ''));
+  })();
+}
+
+const $ = id => document.getElementById(id);
+async function salin() {
+  try { await navigator.clipboard.writeText($('out').value); }
+  catch { $('out').select(); if (!document.execCommand('copy')) return false; }
+  return true;
+}
+$('salin').onclick = async () => $('status').textContent = await salin() ? 'Script tersalin.' : 'Gagal salin, blok isi kotak lalu Ctrl+C.';
+
+async function proses(file) {
+  if (!file) return;
+  $('out').value = ''; $('tbl').textContent = ''; $('salin').disabled = true;
+  try {
+    const wb = XLSX.read(await file.arrayBuffer());
+    const ws = wb.Sheets[wb.SheetNames[0]];
+    const teks = XLSX.utils.sheet_to_json(ws, { header: 1, raw: false, defval: '' });
+    const asli = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: '' });
+    // layout TradeLinkOne: Net Weight + Net Net Weight; layout lama: Gross + Net
+    let h = -1, k;
+    teks.some((row, i) => {
+      const judul = row.map(c => String(c).trim().replace(/\s+/g, ' ').toLowerCase());
+      const cari = re => judul.findIndex(c => re.test(c));
+      const baru = judul.includes('net net weight');
+      const idx = [cari(/style/), cari(/colou?r|warna/), cari(/size|ukuran/), cari(/item desc|inseam/),
+        cari(baru ? /^net weight$/ : /gross|gw|kotor/), cari(baru ? /^net net weight$/ : /net|nw|bersih/), cari(/^uom$/)];
+      if (idx.every((x, n) => x >= 0 || n === 3 || n === 6)) { h = i; k = idx; return true; }
+    });
+    if (h < 0) throw new Error('Judul kolom Style, Color, Size, Net Weight, Net Net Weight tidak ditemukan di sheet pertama.');
+    const data = [], salah = [];
+    for (let i = h + 1; i < teks.length; i++) {
+      if (!teks[i].join('').trim()) continue;
+      const t = n => k[n] < 0 ? '' : String(teks[i][k[n]]).trim();
+      // dibulatkan 4 desimal, sama seperti tampilan di TradeLinkOne
+      const angka = n => String(+(+String(asli[i][k[n]]).trim().replace(',', '.')).toFixed(4));
+      const r = [t(0), t(1), t(2), t(3), angka(4), angka(5), t(6).toUpperCase() || 'KG'];
+      if (r[0] && r[1] && r[2] && +r[4] > 0 && +r[5] > 0 && +r[5] <= +r[4]) data.push(r);
+      else salah.push(i + 1);
+    }
+    for (const row of [['Style','Color','Size','Item Desc','Net Weight','Net Net Weight','UOM'], ...data]) {
+      const tr = $('tbl').insertRow();
+      row.forEach(v => tr.insertCell().textContent = v);
+    }
+    const info = salah.length ? ' Dilewati (data salah), baris Excel: ' + salah.join(', ') : '';
+    if (!data.length) throw new Error('Tidak ada baris yang valid.' + info);
+    $('out').value = '(' + jalankan.toString() + ')(' + JSON.stringify(data) + ');';
+    $('salin').disabled = false;
+    $('status').textContent = data.length + ' baris siap. ' + (await salin() ? 'Script tersalin.' : 'Klik Salin Script.') + info;
+  } catch (err) { $('status').textContent = err.message; }
+}
+$('file').onchange = e => { const f = e.target.files[0]; e.target.value = ''; proses(f); };
+// cegah browser membuka file kalau dilepas di luar kotak
+addEventListener('dragover', e => { e.preventDefault(); $('drop').classList.add('aktif'); });
+addEventListener('dragleave', e => { if (!e.relatedTarget) $('drop').classList.remove('aktif'); });
+addEventListener('drop', e => {
+  e.preventDefault(); $('drop').classList.remove('aktif');
+  const f = e.dataTransfer.files[0];
+  if (!f) return;
+  if (/\.(xlsx|xls|csv)$/i.test(f.name)) return proses(f);
+  $('out').value = ''; $('tbl').textContent = ''; $('salin').disabled = true;
+  $('status').textContent = 'File harus .xlsx, .xls, atau .csv.';
+});
+</script><script src="tema.js"></script>
+</body></html>
