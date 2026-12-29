@@ -190,30 +190,31 @@ async function readPDF(file){
 function parse(pages){
   var all=pages.join(" "),p1=pages[0]||"",g=function(re,t){var m=re.exec(t||p1);return m?m[1].trim():""};
   var art=/ARTIKEL\s*:\s*([A-Z0-9]+)(?:\s+([A-Z]{3,4})\s+|\s*\/\s*CTK\s*\d+\s*\/\s*)([A-Z0-9]+)/.exec(p1)||[];
+  if(!art[1]){var a2=/ARTIKEL\s*:\s*([A-Z0-9]+)\s+CTK\s*\d+\s+AGENT\b/.exec(p1);if(a2)art=a2}
   var h={ro:g(/NO RO\s*:\s*(\d{5,})/),style:art[1]||"",month:art[2]||"",code:art[3]||"",
     agent:g(/AGENT\s*:\s*(.+?)\s+(?:BRAND|KONVEKSI)\b/),
     desc:g(/DESC\s*:\s*(.+?)\s+(?:IS SAMPLE|FABRIC)\b/).replace(/SHORT SLEEVES/,"SS").replace(/LONG SLEEVES/,"LS"),
     po:""};
-  var i=all.indexOf("SIZE BREAKDOWN"),t=i>=0?all.slice(i):all,cols={},order=[];
+  var i=all.indexOf("SIZE BREAKDOWN"),t=i>=0?all.slice(i):all,cols={},order=[],spl={};
   if(h.style){
     var pm=new RegExp("CTK(\\d+)(?:\\s+(\\d{1,2}))?\\s+"+h.style).exec(t)||/CTK(\d+)/.exec(all);
     if(pm)h.po=pm[1]+(pm[2]||"");
     var res=[new RegExp(h.style+"(?:\\s*\\/\\s*CTK\\s*\\d+)?\\s+(\\S+(?: [A-Z]+)*?)(?: \\([^()]*\\))?\\s+"+SZ+"\\s+(?:(?!Total\\b)[A-Z\\-][A-Z .\\/\\-]*?\\s+)?(\\d+)\\b","g"),
       new RegExp(h.style+"(?:\\s*\\/\\s*CTK\\s*\\d+)?\\s+(\\S+(?: [A-Z]+)*?)(?: \\([^()]*\\))?\\s+"+SZ+"\\s+(?:(?!Total\\b|CTK)\\S+\\s+){0,6}?(\\d+)\\s+0\\s+0\\s+0\\b","g")];
     var tt=/\bTotal\s+(\d+)\b/.exec(t),best=-1;
-    for(var ri=0;ri<res.length;ri++){var re=res[ri],m,cl={},od=[],n=0;
-      while((m=re.exec(t))){if(!cl[m[1]]){cl[m[1]]={};od.push(m[1])}cl[m[1]][m[2]]=(cl[m[1]][m[2]]||0)+parseInt(m[3]);n+=parseInt(m[3])}
+    for(var ri=0;ri<res.length;ri++){var re=res[ri],m,cl={},od=[],n=0,sp={};
+      while((m=re.exec(t))){if(!cl[m[1]]){cl[m[1]]={};od.push(m[1])}if(/SHIPPING\s*SAMPLE/.test(m[0])){sp[m[1]+"|"+m[2]]=(sp[m[1]+"|"+m[2]]||0)+parseInt(m[3])}else cl[m[1]][m[2]]=(cl[m[1]][m[2]]||0)+parseInt(m[3]);n+=parseInt(m[3])}
       var exact=tt&&n===+tt[1],score=exact?1e12:n;
-      if(od.length&&score>best){best=score;cols=cl;order=od}
+      if(od.length&&score>best){best=score;cols=cl;order=od;spl=sp}
       if(exact)break}
   }
   order.sort(function(a,b){return (parseInt(a)||0)-(parseInt(b)||0)});
   h.colors=order.map(function(c){
     var sz=Object.keys(cols[c]).sort(bySize);
-    return {name:c.replace(/#\s*/g,""),sizes:sz.map(function(s){return {s:s,qty:cols[c][s],isi:db[h.style.toUpperCase()+"|"+s]||""}})};
+    return {name:c.replace(/#\s*/g,""),sizes:sz.map(function(s){return {s:s,qty:cols[c][s],spl:spl[c+"|"+s]||0,isi:db[h.style.toUpperCase()+"|"+s]||""}})};
   });
   var tm=/\bTotal\s+(\d+)\b/.exec(t),sum=0;
-  h.colors.forEach(function(c){c.sizes.forEach(function(x){sum+=x.qty})});
+  h.colors.forEach(function(c){c.sizes.forEach(function(x){sum+=x.qty+x.spl})});
   if(tm&&h.colors.length&&sum!==+tm[1])throw new Error("Qty terbaca "+sum+" pcs, tetapi total di PDF "+tm[1]+" pcs. Ada baris yang salah atau terlewat.");
   return h;
 }
@@ -386,6 +387,7 @@ function draw(ci){
   var col=H.colors[ci],d=$("c"+ci),al=alloc(H.colors)[ci],rows=al.own,mix=al.mix||[],miss=col.sizes.some(function(x){return !(+x.isi>0)});
   var pcs=col.sizes.reduce(function(a,x){return a+x.qty},0),ctn=rows.reduce(function(a,r){return a+r.z},0)+mix.length;
   var t="<div class='row'><h2>"+col.name+"</h2><span class='mu'>"+pcs+" pcs · "+ctn+" karton"+(ctn?" · no. "+info(H,col).no+"–"+(info(H,col).no+ctn-1):"")+"</span></div><div class='w'><table><tr><th>Size</th>"+col.sizes.map(function(x){return "<th>"+x.s+"</th>"}).join("")+"<th>Total</th></tr>";
+  if(col.sizes.some(function(x){return x.spl}))t+="<tr><td>SPL (belum masuk Excel)</td>"+col.sizes.map(function(x){return "<td>"+x.spl+"</td>"}).join("")+"<td>"+col.sizes.reduce(function(a,x){return a+x.spl},0)+"</td></tr>";
   t+="<tr><td>Qty RO</td>"+col.sizes.map(function(x){return "<td>"+x.qty+"</td>"}).join("")+"<td>"+pcs+"</td></tr>";
   t+="<tr><td>Isi/karton</td>"+col.sizes.map(function(x,i){return "<td><input type='number' min='1' data-i='"+i+"' value='"+x.isi+"'></td>"}).join("")+"<td></td></tr></table></div>";
   t+="<div class='mu' style='margin:8px 0'>"+(miss?"<span class='er'>Isi per karton belum ada di DATABASE untuk style ini. Isi manual di atas.</span>":rows.map(function(r){
