@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="id"><head><meta charset="utf-8"><title>Pengisi Carton Type</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>body{font:14px Arial;max-width:760px;margin:20px auto;padding:0 12px}table{border-collapse:collapse;width:100%}td,th{border:1px solid #999;padding:4px;text-align:center}button{padding:8px 14px;margin:8px 8px 8px 0}textarea{width:100%;height:110px}#drop{display:block;border:2px dashed #888;border-radius:8px;padding:24px;text-align:center;cursor:pointer}#drop.aktif{border-color:#06c;background:#eef5ff}</style></head><body>
+<h2>Pengisi Carton Type TradeLinkOne</h2>
+<p>Kolom Excel: <b>Code, Description, Length, Width, Height, Unit (kosong = CM), Weight, Unit (kosong = KG), Capacity</b></p>
+<label id="drop">Tarik &amp; lepas file Excel di sini, atau pilih file<br><br><input type="file" id="file" accept=".xlsx,.xls,.csv"></label>
+<button id="salin" disabled>Salin Script</button>
+<p id="status"></p>
+<ol><li>Upload Excel (script otomatis tersalin).</li><li>Di TradeLinkOne buka popup Carton Type, tekan F12, tab Console.</li><li>Tempel (Ctrl+V), Enter. Untuk berhenti ketik <code>stopIsi=true</code></li></ol>
+<textarea id="out" readonly></textarea>
+<table id="tbl"></table>
+<script>
+function jalankan(DATA) {
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const norm = s => (s || '').trim().toUpperCase();
+  const kunci = s => norm(s).replace(/\s+/g, ''); // "22 X 24 x 12" = "22X24X12"
+
+  // cari popup Carton Type di semua lapisan iframe
+  function cariFrame(d) {
+    for (const fr of d.querySelectorAll('iframe')) {
+      try {
+        if (fr.id === 'ifCartonType') return fr.contentDocument;
+        const x = fr.contentDocument && cariFrame(fr.contentDocument); if (x) return x;
+      } catch {}
+    }
+    return null;
+  }
+  // baris input: 7 kotak teks, 2 pilihan unit, 1 tombol Add
+  function buka() {
+    const d = cariFrame(document);
+    if (!d || d.readyState !== 'complete') return null;
+    for (const tr of d.querySelectorAll('tr')) {
+      const input = tr.querySelectorAll('input[type=text]'), unit = tr.querySelectorAll('select');
+      const add = tr.querySelector('input[value="Add"]');
+      if (add && input.length === 7 && unit.length === 2 && !tr.querySelector('table'))
+        return { d, tabel: tr.closest('table'), input, unit, add };
+    }
+    return null;
+  }
+  const kode = f => new Set([...f.tabel.rows].slice(1)
+    .filter(x => x.cells.length >= 9 && !x.querySelector('input[type=text]'))
+    .map(x => kunci(x.cells[0].textContent)));
+  const notifDuplikat = d => {
+    const w = d.createTreeWalker(d.body, 4);
+    for (let n = w.nextNode(); n; n = w.nextNode())
+      if (/d[eu]plicate/i.test(n.nodeValue) && n.parentElement.tagName !== 'SCRIPT' &&
+          n.parentElement.getClientRects().length) return true;
+    return false;
+  };
+  function isi(el, v) {
+    el.value = v;
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+
+  if (window.sedangIsi) return alert('Script masih berjalan.');
+  const awal = buka();
+  if (!awal) return alert('Carton Type tidak ditemukan. Buka popup-nya dulu, dan pastikan Console memakai konteks "top".');
+  window.sedangIsi = true;
+  window.stopIsi = false;
+
+  (async () => {
+    let ok = 0, gagal = ''; const lewat = [];
+    const lama = kode(awal);
+    const sudah = DATA.filter(x => lama.has(kunci(x[0]))).map(x => x[0] + ' | ' + x[1]);
+    try {
+      for (const [code, desc, p, l, t, uDim, berat, uBerat, kap] of DATA) {
+        if (window.stopIsi) break;
+        if (lama.has(kunci(code))) continue;
+        const f = buka();
+        if (!f) { gagal = 'Carton Type tidak ditemukan.'; break; }
+        const pilih = [uDim, uBerat].map((u, i) => [...f.unit[i].options].find(o => norm(o.text) === u));
+        if (!pilih[0] || !pilih[1]) { gagal = 'Pilihan unit tidak ada: ' + code; break; }
+        [code, desc, p, l, t, berat, kap].forEach((v, i) => isi(f.input[i], v));
+        pilih.forEach((o, i) => isi(f.unit[i], o.value));
+        f.add.click();
+
+        // tunggu popup selesai memuat ulang (tombol Add diganti baru), maks 30 detik
+        let g = null;
+        for (let i = 0; i < 120 && !g; i++) {
+          await sleep(250);
+          const x = buka();
+          if (x && x.add !== f.add) g = x;
+        }
+        if (!g) { gagal = 'Tidak ada respons setelah Add: ' + code; break; }
+        if (notifDuplikat(g.d)) lewat.push(code + ' | ' + desc);
+        else if (kode(g).has(kunci(code))) { ok++; console.log('OK:', code); }
+        else { gagal = 'Belum muncul di tabel: ' + code; break; }
+        await sleep(300);
+      }
+    } catch (e) { gagal = e.message; }
+    window.sedangIsi = false;
+    alert((gagal ? 'BERHENTI. ' + gagal + '\n' : window.stopIsi ? 'Dihentikan. ' : 'Selesai. ') + 'Berhasil ' + ok + ' baris.' +
+      (sudah.length ? '\n\nSudah ada di tabel (tidak diinput):\n' + sudah.join('\n') : '') +
+      (lewat.length ? '\n\nDitolak karena duplikat:\n' + lewat.join('\n') : ''));
+  })();
+}
+
+const $ = id => document.getElementById(id);
+async function salin() {
+  try { await navigator.clipboard.writeText($('out').value); }
+  catch { $('out').select(); if (!document.execCommand('copy')) return false; }
+  return true;
+}
+$('salin').onclick = async () => $('status').textContent = await salin() ? 'Script tersalin.' : 'Gagal salin, blok isi kotak lalu Ctrl+C.';
+
+async function proses(file) {
+  if (!file) return;
+  $('out').value = ''; $('tbl').textContent = ''; $('salin').disabled = true;
+  try {
+    const wb = XLSX.read(await file.arrayBuffer());
+    const ws = wb.Sheets[wb.SheetNames[0]];
+    const teks = XLSX.utils.sheet_to_json(ws, { header: 1, raw: false, defval: '' });
+    const asli = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: '' });
+    let h = -1, k;
+    teks.some((row, i) => {
+      const j = row.map(c => String(c).trim().toLowerCase());
+      const cari = re => j.findIndex(c => re.test(c));
+      const c = [cari(/^code|kode/), cari(/desc|nama/), cari(/length|panjang/), cari(/width|lebar/), cari(/height|tinggi/),
+        cari(/^weight|berat/), cari(/capacity|kapasitas/)];
+      // kolom unit = kolom tepat setelah Height dan setelah Weight
+      if (c.every(x => x >= 0)) { h = i; k = [c[0], c[1], c[2], c[3], c[4], c[4] + 1, c[5], c[5] + 1, c[6]]; return true; }
+    });
+    if (h < 0) throw new Error('Judul kolom Code, Description, Length, Width, Height, Weight, Capacity tidak ditemukan di sheet pertama.');
+    const data = [], salah = [];
+    for (let i = h + 1; i < teks.length; i++) {
+      if (!teks[i].join('').trim()) continue;
+      const t = n => String(teks[i][k[n]] ?? '').trim();
+      const angka = n => +(+String(asli[i][k[n]]).trim().replace(',', '.')).toFixed(4);
+      const num = [2, 3, 4, 6, 8].map(angka);
+      const r = [t(0), t(1), String(num[0]), String(num[1]), String(num[2]), t(5).toUpperCase() || 'CM',
+        String(num[3]), t(7).toUpperCase() || 'KG', String(num[4])];
+      if (r[0] && r[1] && num.every(v => v > 0)) data.push(r);
+      else salah.push(i + 1);
+    }
+    for (const row of [['Code','Description','Length','Width','Height','Unit','Weight','Unit','Capacity'], ...data]) {
+      const tr = $('tbl').insertRow();
+      row.forEach(v => tr.insertCell().textContent = v);
+    }
+    const info = salah.length ? ' Dilewati (data salah), baris Excel: ' + salah.join(', ') : '';
+    if (!data.length) throw new Error('Tidak ada baris yang valid.' + info);
+    $('out').value = '(' + jalankan.toString() + ')(' + JSON.stringify(data) + ');';
+    $('salin').disabled = false;
+    $('status').textContent = data.length + ' baris siap. ' + (await salin() ? 'Script tersalin.' : 'Klik Salin Script.') + info;
+  } catch (err) { $('status').textContent = err.message; }
+}
+$('file').onchange = e => { const f = e.target.files[0]; e.target.value = ''; proses(f); };
+// cegah browser membuka file kalau dilepas di luar kotak
+addEventListener('dragover', e => { e.preventDefault(); $('drop').classList.add('aktif'); });
+addEventListener('dragleave', e => { if (!e.relatedTarget) $('drop').classList.remove('aktif'); });
+addEventListener('drop', e => {
+  e.preventDefault(); $('drop').classList.remove('aktif');
+  const f = e.dataTransfer.files[0];
+  if (!f) return;
+  if (/\.(xlsx|xls|csv)$/i.test(f.name)) return proses(f);
+  $('out').value = ''; $('tbl').textContent = ''; $('salin').disabled = true;
+  $('status').textContent = 'File harus .xlsx, .xls, atau .csv.';
+});
+</script><script src="tema.js"></script>
+</body></html>
