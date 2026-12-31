@@ -845,20 +845,28 @@ function parse(pages){
   if(tot&&+tot[1]!==sum)throw new Error("Qty terbaca "+sum+" pcs, total PDF "+tot[1]+" pcs");
   return h;
 }
-/* karton penuh dulu; sisa size digabung utuh (tidak dipecah) selama muat maksimal isi */
+/* karton penuh dulu, lalu sisa satu size, mix size paling bawah. Qty satu size tidak dipecah, boleh banyak size asal tidak lewat maksimal.
+   Pilihan mix: karton paling sedikit, qty mix terkecil, urutan size */
 function plan(h,col){
-  var sz=Object.keys(col.qty).sort(bySize),full=[],rest=[],mix=[];
+  var sz=Object.keys(col.qty).sort(bySize),full=[],rest=[],best=null,bins=[];
   function key(s){return (h.style+"|"+s).toUpperCase()}
   sz.forEach(function(s){var isi=db[key(s)];
     if(!isi)throw new Error("ISI "+h.style+" size "+s+" tidak ada di DATABASE");
     var n=Math.floor(col.qty[s]/isi),r=col.qty[s]%isi,c={};
     if(n){c[s]=isi;full.push({c:c,z:n})}
     if(r)rest.push({s:s,p:r,f:r/isi})});
-  rest.sort(function(a,b){return b.f-a.f||bySize(a.s,b.s)}).forEach(function(x){
-    var m=mix.find(function(m){return m.f+x.f<=1+1e-9});
-    if(!m){m={c:{},f:0,z:1};mix.push(m)}
-    m.c[x.s]=x.p;m.f+=x.f});
-  mix.sort(function(a,b){return bySize(Object.keys(a.c).sort(bySize)[0],Object.keys(b.c).sort(bySize)[0])});
+  function skor(){var v=[bins.length,0];bins.forEach(function(b){var k=b.i.length;
+    if(k>1)b.i.forEach(function(x){v[1]+=x.p})});return v}
+  function lebihBaik(a,b){for(var i=0;i<a.length;i++)if(a[i]!==b[i])return a[i]<b[i];return false}
+  (function coba(n){
+    if(n===rest.length){var v=skor();if(!best||lebihBaik(v,best.v))best={v:v,b:bins.map(function(b){return b.i.slice()})};return}
+    var x=rest[n];
+    bins.forEach(function(b){if(b.f+x.f<=1+1e-9){var f=b.f;b.f+=x.f;b.i.push(x);coba(n+1);b.i.pop();b.f=f}});
+    bins.push({i:[x],f:x.f});coba(n+1);bins.pop();
+  })(0);
+  /* bins sudah urut size pertama; satu size di atas, mix di bawah */
+  var mix=best.b.filter(function(b){return b.length===1}).concat(best.b.filter(function(b){return b.length>1}))
+    .map(function(b){var c={};b.forEach(function(x){c[x.s]=x.p});return {c:c,z:1}});
   var rows=full.concat(mix);
   rows.forEach(function(x){var k=Object.keys(x.c).sort(bySize);x.label=k.join(" + ");
     x.pcs=k.reduce(function(t,s){return t+x.c[s]},0);
@@ -896,6 +904,17 @@ async function build(h,col){
 }
 function show(){
   var o=q("rout");o.innerHTML="";if(!D)return;
+  var hd=document.createElement("div");hd.className="card";
+  hd.innerHTML='<h2>Data header (bisa diedit)</h2><div class="g">'+[["ro","No RO"],["brand","Buyer"],["art","Artikel"],["style","Style"],["po","PO (angka)"],["desc","Deskripsi"]].map(function(f){
+    return '<div><label>'+f[1]+'</label><input type="text" data-h="'+f[0]+'" value="'+String(D[f[0]]||"").replace(/&/g,"&amp;").replace(/"/g,"&quot;")+'"></div>'}).join("")+'</div>';
+  o.appendChild(hd);
+  var l=document.createElement("div");o.appendChild(l);
+  hd.querySelectorAll("input").forEach(function(i){i.onchange=function(){D[i.dataset.h]=i.value.trim();kartu(l)}});
+  kartu(l);
+}
+/* hanya kartu warna yang digambar ulang, fokus di kotak header tidak hilang */
+function kartu(o){
+  o.innerHTML="";
   D.colors.forEach(function(col){
     var d=document.createElement("div");d.className="card";o.appendChild(d);
     try{
@@ -905,6 +924,14 @@ function show(){
       d.querySelector("button").onclick=async function(){try{save(await build(D,col),name(D,col));msg("Selesai.","ok")}catch(e){msg("Gagal: "+e.message,"er")}};
     }catch(e){d.innerHTML='<span class="er">'+col.name+": "+(tpl?e.message:"upload template Excel dulu")+"</span>"}
   });
+  var b=document.createElement("button");b.textContent="Unduh semua (ZIP)";b.disabled=!tpl;b.onclick=dlAll;o.appendChild(b);
+}
+/* semua warna jadi satu ZIP; nama ZIP = artikel - style - RO */
+async function dlAll(){var h=D,col;
+  try{var z=new JSZip();
+    for(col of h.colors){msg("Membuat "+col.name+"…");z.file(name(h,col),await build(h,col))}
+    col=null;save(await z.generateAsync({type:"blob"}),fname([h.art,h.style,h.ro].filter(Boolean).join(" - ")).replace(/\.xlsx$/,".zip"));msg("ZIP selesai.","ok")}
+  catch(e){msg("Gagal"+(col?" ("+col.name+")":"")+": "+e.message,"er")}
 }
 async function onTpl(f){if(!f)return;try{await load(await f.arrayBuffer(),true);show()}catch(e){st("Template gagal dibaca: "+e.message,"er")}}
 async function onPdf(f){if(!f)return;D=null;show();msg("Membaca PDF…");

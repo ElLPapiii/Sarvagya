@@ -426,6 +426,68 @@ function bacaUnitK(file,sheet){
   return [...grup].map(([warna,rows])=>({rows,warna,art:teks(ws,'F6'),po:teks(ws,'I6'),ro:teks(ws,'F4'),
     qty:cocok?jumlah(rows):total,ukuran:ukr?{length:ukr[0],width:ukr[1],height:ukr[2]}:null,banyak:false}));
 }
+// layout PACKING LIST RO (B2 DITRANSFER, B3 RO NO, COLOUR di kolom B, NOMOR di kolom C dan E, ukuran karton per baris)
+function bacaRO(ws){
+  const r=XLSX.utils.sheet_to_json(ws,{header:1,defval:'',raw:true,range:'A1:AN400'});
+  const n=v=>Number(String(v).replace(',','.'))||0, t=v=>String(v??'').trim(), U=v=>t(v).toUpperCase();
+  if(!/DITRANSFER/.test(U((r[1]||[])[1]))||U((r[2]||[])[1])!=='RO NO') return null;
+  const h=r.findIndex((b,i)=>i<20&&b.some(v=>U(v)==='PCS')&&b.some(v=>U(v)==='GW'));
+  if(h<0||U((r[h]||[])[2])!=='(CASE NO )') return null;
+  const head=r[h].map(U), pcs=head.indexOf('PCS'), ctn=head.indexOf('CTN'), gw=head.indexOf('GW');
+  const sizes=[];
+  for(let j=5;j<pcs;j++) if(/^[A-Z0-9][A-Z0-9\/.\-]{0,7}$/.test(head[j])) sizes.push([head[j],j]);
+  // nilai header ada di kolom F
+  const label=x=>t((r.slice(0,h).find(b=>U(b[1])===x)||[])[5]);
+  const art=label('ART'), style=U((r[4]||[])[10]);
+  const rows=[], kolomB=[], pola=/^(\d+(?:[.,]\d+)?)\s*X\s*(\d+(?:[.,]\d+)?)\s*X\s*(\d+(?:[.,]\d+)?)/i;
+  for(let i=h+1;i<r.length;i++){
+    const c=r[i];
+    if(U(c[5])==='#') break;
+    const b=t(c[1]); if(b&&U(b)!==U(art)&&U(b)!==style) kolomB.push(b);
+    const c1=n(c[2]), jml=n(c[ctn]), isi=sizes.map(([z,j])=>[z,n(c[j])]).filter(x=>x[1]);
+    if(!c1||!n(c[pcs])) continue;
+    // ukuran karton per baris: kolom AG (baris bawah template memakai AH); dipakai apa adanya (cm)
+    const m=[c[32],c[33]].map(v=>t(v).match(pola)).find(Boolean);
+    rows.push({c1,c2:n(c[4])||c1+jml-1,sizes:isi,pcs:n(c[pcs]),
+      gw:dua(n(c[gw])),nw:dua(n(c[gw+1])),nnw:n(c[gw+2])?dua(n(c[gw+2])):'',
+      ukuran:m?{length:n(m[1]),width:n(m[2]),height:n(m[3])}:null});
+  }
+  // kode "#37" = PO Buyer, teks lainnya = warna
+  const warna=kolomB.filter(x=>!x.startsWith('#'));
+  return [{rows,art,warna:warna[0]||'',po:kolomB.filter(x=>x.startsWith('#')).map(x=>'PO'+x).join('\n'),
+    ro:label('RO NO'),qty:n(label('QUANTITY')),ukuran:(rows.find(x=>x.ukuran)||{}).ukuran||null,
+    banyak:false,gandaWarna:warna.length>1}];
+}
+// layout PACKING LIST per warna (A3 RO NO, NOMOR di kolom D dan F, ukuran karton di kolom BY): tiap sheet = index baru
+function bacaSheet(ws){
+  const r=XLSX.utils.sheet_to_json(ws,{header:1,defval:'',raw:true,range:'A1:BZ400'});
+  const n=v=>Number(String(v).replace(',','.'))||0, t=v=>String(v??'').trim(), U=v=>t(v).toUpperCase();
+  const h=r.findIndex((b,i)=>i<20&&b.some(v=>U(v)==='PCS')&&b.some(v=>U(v)==='GW'));
+  if(h<0||U((r[2]||[])[0])!=='RO NO'||!r.slice(Math.max(0,h-3),h+1).some(b=>U(b[0])==='COLOUR'||U(b[3])==='NOMOR')
+    ||!r.slice(Math.max(0,h-3),h+1).some(b=>U(b[3])==='NOMOR')) return null;
+  const head=r[h].map(U), pcs=head.indexOf('PCS'), ctn=head.indexOf('CTN'), gw=head.indexOf('GW');
+  const sizes=[];
+  for(let j=6;j<pcs;j++) if(/^[A-Z0-9][A-Z0-9\/.\-]{0,7}$/.test(head[j])) sizes.push([head[j],j]);
+  const label=x=>t((r.slice(0,h).find(b=>U(b[0])===x)||[])[3]);
+  const art=label('ART.'), rows=[], kolomA=[];
+  for(let i=h+1;i<r.length;i++){
+    const c=r[i];
+    if(t(c[6])==='#') break;
+    if(t(c[0])) kolomA.push(t(c[0]));
+    const c1=n(c[3]), isi=sizes.map(([z,j])=>[z,n(c[j])]).filter(x=>x[1]);
+    if(!c1||!n(c[pcs])) continue;
+    // ukuran karton per baris di kolom BY, dipakai apa adanya (cm)
+    const m=t(c[76]).match(/(\d+(?:[.,]\d+)?)\s*X\s*(\d+(?:[.,]\d+)?)\s*X\s*(\d+(?:[.,]\d+)?)/i);
+    rows.push({c1,c2:n(c[5])||c1+n(c[ctn])-1,sizes:isi,pcs:n(c[pcs]),
+      gw:dua(n(c[gw])),nw:dua(n(c[gw+1])),nnw:n(c[gw+2])?dua(n(c[gw+2])):'',
+      ukuran:m?{length:n(m[1]),width:n(m[2]),height:n(m[3])}:null});
+  }
+  const no=kolomA.find(x=>x!==art&&/^\d{5,8}$/.test(x)), kontrak=kolomA.find(x=>/^\d{2}-[A-Z]+-\d+/i.test(x));
+  // PO Buyer dua baris, mis. "LE PO.234763" lalu "26-CLANDSG-0261"
+  const po=[no&&(U(label('BUYER'))==='LANDS END'?'LE ':'')+'PO.'+no,kontrak].filter(Boolean).join('\n');
+  return {rows,art,po,warna:kolomA[0]||'',ro:label('RO NO'),qty:n(label('QUANTITY')),
+    ukuran:(rows.find(x=>x.ukuran)||{}).ukuran||null,banyak:false};
+}
 // SELESAI
 let files=[];
 const reset=()=>$('out').hidden=$('salin').hidden=true;
@@ -436,10 +498,14 @@ function tampil(){
   hasil=files.flatMap(f=>{
     const ws=f.wb.Sheets[f.sheet];
     if(!ws) return [{f,k:0,file:f.name,index:String(f.ixNama),salah:['sheet tidak terbaca']}];
-    const grup=bacaUnitK(f,f.sheet)||bacaUnit(ws)||bacaWarna(ws)||pisah(baca(ws));
+    // semua sheet yang tampak dengan layout ini dibaca sekaligus; sheet kosong dilewati
+    const semuaSheet=(f.sheets||[]).map(z=>{const d=bacaSheet(f.wb.Sheets[z]);return d&&{...d,sheet:z}}).filter(Boolean);
+    const terisi=semuaSheet.filter(d=>d.rows.length||d.qty);
+    const grup=semuaSheet.length?(terisi.length?terisi:semuaSheet):bacaUnitK(f,f.sheet)||bacaUnit(ws)||bacaRO(ws)||bacaWarna(ws)||pisah(baca(ws));
     if(!grup.length) grup.push({rows:[],ro:'',qty:0,po:''});
     return grup.map((d,k)=>{
       const salah=[];
+      if(d.gandaWarna) salah.push('ada lebih dari 1 warna');
       const total=d.rows.reduce((a,x)=>a+x.pcs*(x.c2-x.c1+1),0);
       const ro=f.ro??(d.ro||f.roNama);
       const po=f.po[k]??d.po, index=f.index[k]??String(f.ixNama+k);
@@ -449,7 +515,7 @@ function tampil(){
       if(d.rows.some(x=>x.sizes.reduce((a,z)=>a+z[1],0)!==x.pcs)) salah.push('size tidak sama dengan PCS');
       if(total!==d.qty) salah.push('total '+total+' tidak sama dengan Quantity '+d.qty);
       // hasil rumus belum tersimpan (file belum dihitung dan di-Save di Excel): cukup satu pesan yang jelas
-      if(!d.rows.length&&!d.qty&&Object.values(XLSX.read(f.buf,{sheetStubs:true}).Sheets[f.sheet]).some(c=>c&&c.f&&!c.v))
+      if(!d.rows.length&&!d.qty&&Object.values(XLSX.read(f.buf,{sheetStubs:true}).Sheets[d.sheet||f.sheet]).some(c=>c&&c.f&&!c.v))
         salah.splice(0,salah.length,'Rumus belum dihitung: buka di Excel, lalu Save dan muat ulang');
       return {...d,f,k,ro,po,index,banyakWarna:grup.length>1,
         file:grup.length>1?f.name+' ('+(d.label||d.warna)+')':f.name,salah};
@@ -467,7 +533,7 @@ function tampil(){
     const ro=document.createElement('input'); ro.value=d.ro||''; ro.size=9;
     ro.onchange=()=>{d.f.ro=ro.value.trim();tampil()};
     po.oninput=()=>{d.po=d.f.po[d.k]=po.value.trim();reset()};
-    baris([d.f.name,sh,[...new Set(d.rows.map(x=>x.art||d.art))].join(', ')||d.art||'-',d.label||d.warna||'-',ix,ro,po,String(d.qty||'-'),String(karton(d)||'-'),d.salah.join(', ')||'Siap'],'td');
+    baris([d.f.name,d.sheet||sh,[...new Set(d.rows.map(x=>x.art||d.art))].join(', ')||d.art||'-',d.label||d.warna||'-',ix,ro,po,String(d.qty||'-'),String(karton(d)||'-'),d.salah.join(', ')||'Siap'],'td');
   });
   const siap=hasil.filter(d=>!d.salah.length).length;
   // total hanya dari baris siap (yang ikut ke skrip)
